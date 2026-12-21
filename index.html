@@ -308,7 +308,7 @@ function linksFor(addr, chain) {
     { t: 'OKLink', u: 'https://www.oklink.com/' + (ev ? 'eth' : 'trx') + '/address/' + addr },
     { t: 'Arkham', u: 'https://intel.arkm.com/explorer/address/' + addr },
     { t: 'Chainabuse', u: 'https://www.chainabuse.com/address/' + addr },
-    { t: 'MistTrack（複製地址後開啟）', u: 'https://misttrack.io/', copy: true },
+    { t: 'MistTrack 風險評估（免費）', u: 'https://misttrack.io/aml_risks/' + (ev ? 'ETH' : 'TRON') + '/' + addr },
     { t: 'Scorechain（複製地址後開啟）', u: 'https://www.scorechain.com/', copy: true },
     { t: 'AMLBot（複製地址後開啟）', u: 'https://amlbot.com/', copy: true },
     { t: 'Breadcrumbs（複製地址後開啟）', u: 'https://www.breadcrumbs.app/', copy: true },
@@ -350,6 +350,16 @@ async function screen(info) {
     ? [chkEvmBlacklist(info.addr), chkOracle(info.addr), chkOFAC(info.addr, 'EVM'), chkGoPlus(info.addr, 'EVM'), chkEvmProfile(info.addr)]
     : [chkTronBlacklist(info.tron), chkOFAC(info.addr, 'TRON'), chkGoPlus(info.addr, 'TRON'), chkTronProfile(info.addr)];
   const res = (await Promise.all(jobs)).flat();
+  const U = {
+    'Tether USDT 黑名單（ERC20）': 'https://etherscan.io/token/' + USDT_ETH + '#readContract',
+    'Tether USDT 黑名單（TRC20）': 'https://tronscan.org/#/token20/' + USDT_TRX,
+    'Chainalysis 制裁預言機': 'https://etherscan.io/address/' + ORACLE + '#readContract',
+    'OFAC 制裁名單比對': 'https://github.com/0xB10C/ofac-sanctioned-digital-currency-addresses/tree/lists',
+    'GoPlus 地址風險標記': 'https://api.gopluslabs.io/api/v1/address_security/' + info.addr + '?chain_id=' + (info.chain === 'EVM' ? '1' : 'tron'),
+  };
+  const dflt = info.chain === 'EVM' ? 'https://etherscan.io/address/' + info.addr : 'https://api.trongrid.io/v1/accounts/' + info.addr;
+  const now = new Date().toISOString();
+  res.forEach(c => { c.url = U[c.name] || dflt; c.time = now; });
   return { info, checks: res };
 }
 
@@ -357,8 +367,8 @@ function renderResult(idx, r) {
   const v = verdictOf(r.checks);
   const rows = r.checks.map(c => `<tr>
       <td>${STATUS_ICON[c.status]} <span class="badge b-${c.status}">${STATUS_TXT[c.status]}</span></td>
-      <td><strong>${esc(c.name)}</strong></td><td>${esc(c.detail)}</td><td class="small">${esc(c.src || '')}</td></tr>`).join('');
-  const links = r.info.error ? '' : `<div class="small" style="margin-top:14px">需要人工 / 付費工具複查（點擊直接開啟）：</div>
+      <td><strong>${esc(c.name)}</strong></td><td>${esc(c.detail)}</td><td class="small"><a href="${esc(c.url || '#')}" target="_blank" rel="noopener noreferrer">${esc(c.src || '來源')}</a><br>${esc(new Date(c.time || Date.now()).toLocaleTimeString())}</td></tr>`).join('');
+  const links = r.info.error ? '' : `<div class="small" style="margin-top:14px">下列網站請人工開啟複查（前幾個已帶入地址，點一下直接看結果；其餘會先複製地址，開啟後貼上即可）：</div>
     <div class="links">${linksFor(r.info.addr, r.info.chain).map(l =>
       `<a href="${esc(l.u)}" target="_blank" rel="noopener noreferrer" ${l.copy ? 'data-copy="' + esc(r.info.addr) + '"' : ''}>${esc(l.t)}</a>`).join('')}</div>`;
   return `<details class="res verdict-${v}" open>
@@ -400,11 +410,20 @@ async function run() {
 
 function toText() {
   if (!LAST) return '';
-  const out = ['錢包地址免費篩查結果', '查詢時間：' + LAST.time.toLocaleString(), ''];
+  const out = ['錢包地址免費篩查報告', '報告時間：' + LAST.time.toLocaleString(), ''];
   LAST.results.forEach((r, i) => {
     out.push(`#${i + 1} ${r.info.addr}（${r.info.label || '格式錯誤'}）`);
-    out.push('結論：' + VERDICT_TXT[verdictOf(r.checks)]);
-    r.checks.forEach(c => out.push(`  ${STATUS_ICON[c.status]} ${c.name}：${c.detail}`));
+    out.push('【結論】' + VERDICT_TXT[verdictOf(r.checks)]);
+    out.push('【已查項目】共 ' + r.checks.length + ' 項');
+    r.checks.forEach((c, k) => {
+      out.push(`${k + 1}. ${STATUS_ICON[c.status]} ${c.name}（${c.src || ''}｜${new Date(c.time || Date.now()).toLocaleTimeString()}）`);
+      out.push(`   答案：${c.detail}`);
+      if (c.url) out.push(`   網址：${c.url}`);
+    });
+    if (!r.info.error) {
+      out.push('【尚待人工複查（未自動查）】');
+      linksFor(r.info.addr, r.info.chain).forEach(l => out.push(`   - ${l.t}：${l.u}`));
+    }
     out.push('');
   });
   out.push('※ 僅為免費初篩，不等於資金乾淨；仍需 Scorechain / MistTrack 複查及資金來源文件。');
