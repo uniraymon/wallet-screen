@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>錢包地址免費篩查</title>
+<meta name="robots" content="noindex, nofollow">
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#fff; --ink:#1c2430; --mute:#6b7685; --line:#e3e7ee;
+    --pass:#117a3d; --pass-bg:#e6f5ec; --warn:#9a6700; --warn-bg:#fff4d6;
+    --fail:#b42318; --fail-bg:#fde8e6; --info:#475467; --info-bg:#eef1f5; --accent:#1f5fd6;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,"Segoe UI","Microsoft JhengHei",sans-serif}
+  .wrap{max-width:980px;margin:0 auto;padding:28px 18px 60px}
+  h1{font-size:22px;margin:0 0 4px}
+  .sub{color:var(--mute);margin:0 0 20px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+  textarea{width:100%;min-height:110px;font:14px/1.5 Consolas,"Courier New",monospace;border:1px solid var(--line);border-radius:8px;padding:10px;resize:vertical}
+  textarea:focus{outline:2px solid #b9cdf5;border-color:var(--accent)}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}
+  button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 14px;cursor:pointer}
+  button:hover{background:#f0f3f8}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  button.primary:hover{background:#184fb5}
+  button:disabled{opacity:.55;cursor:default}
+  .hint{color:var(--mute);font-size:13px}
+  .badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap}
+  .b-pass{background:var(--pass-bg);color:var(--pass)}
+  .b-warn{background:var(--warn-bg);color:var(--warn)}
+  .b-fail{background:var(--fail-bg);color:var(--fail)}
+  .b-info{background:var(--info-bg);color:var(--info)}
+  .b-run{background:#e8f0fe;color:var(--accent)}
+  table{width:100%;border-collapse:collapse}
+  th,td{text-align:left;padding:8px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:13px;color:var(--mute);font-weight:600}
+  td.addr{font-family:Consolas,monospace;font-size:13px;word-break:break-all}
+  .res-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+  .res-head .a{font-family:Consolas,monospace;font-size:14px;word-break:break-all}
+  details.res{border:1px solid var(--line);border-radius:12px;background:var(--card);margin-bottom:14px}
+  details.res>summary{cursor:pointer;padding:14px 16px;list-style:none;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  details.res>summary::-webkit-details-marker{display:none}
+  details.res .body{padding:0 16px 16px}
+  .links{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+  .links a{font-size:13px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 10px;text-decoration:none;color:var(--accent)}
+  .links a:hover{background:#eef3fd}
+  .verdict-pass{border-left:5px solid var(--pass)} .verdict-warn{border-left:5px solid #e0a100} .verdict-fail{border-left:5px solid var(--fail)}
+  .note{font-size:13px;color:var(--mute);margin-top:14px}
+  .small{font-size:13px;color:var(--mute)}
+  .err{color:var(--fail)}
+  @media print{ .noprint{display:none} body{background:#fff} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>錢包地址免費篩查</h1>
+  <p class="sub">貼上 ERC20（0x 開頭）或 TRC20（T 開頭）地址，每行一個，自動查詢所有可以免費、直接呼叫的來源，並產生可存檔的結果。</p>
+
+  <div class="card noprint">
+    <textarea id="input" placeholder="每行貼一個地址，例如：&#10;0x...（ERC20）&#10;T...（TRC20）" spellcheck="false"></textarea>
+    <div class="row">
+      <button class="primary" id="go">開始查詢</button>
+      <button id="clear">清除</button>
+      <span class="hint" id="status"></span>
+    </div>
+    <div class="note">查詢時，地址會被送到：公共以太坊節點（publicnode / Cloudflare / LlamaRPC）、TronGrid、GoPlus、jsDelivr（OFAC 名單）。不會送出其他資料。</div>
+  </div>
+
+  <div id="summaryCard" class="card" style="display:none">
+    <div class="res-head"><strong>總覽</strong><span class="small" id="ts"></span></div>
+    <table id="summary"><thead><tr><th>#</th><th>地址</th><th>網路</th><th>結果</th></tr></thead><tbody></tbody></table>
+    <div class="row noprint">
+      <button id="copyAll">複製全部結果（文字）</button>
+      <button id="print">列印 / 另存 PDF</button>
+      <span class="hint" id="copied"></span>
+    </div>
+  </div>
+
+  <div id="results"></div>
+
+  <div class="note">
+    ⚠️ 這個頁面只做<strong>免費的初篩</strong>：Tether 黑名單、Chainalysis 制裁預言機、OFAC 名單比對、GoPlus 地址風險標記、鏈上基本資料。<br>
+    「通過」不等於「乾淨」。沒有包含 Scorechain / MistTrack / AMLBot 這類資金溯源評分，正式放行前仍需用它們複查，並取得對方的資金來源（source of funds）文件。每個地址下方有直接開啟這些網站的按鈕。
+  </div>
+</div>
+
+<script>
+'use strict';
+const USDT_ETH = '0xdAC17F958D2ee523a2206206994597C13D831ec7';
+const USDT_TRX = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
+const ORACLE   = '0x40C57923924B5c5c5455c48D93317139ADDaC8fb'; // Chainalysis sanctions oracle (Ethereum)
+const RPCS = ['https://ethereum-rpc.publicnode.com','https://cloudflare-eth.com','https://eth.llamarpc.com'];
+const OFAC_BASE = 'https://cdn.jsdelivr.net/gh/0xB10C/ofac-sanctioned-digital-currency-addresses@lists/sanctioned_addresses_';
+const TIMEOUT = 15000;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- helpers ---------- */
+async function fetchJSON(url, opts = {}) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), TIMEOUT);
+  try {
+    const r = await fetch(url, { ...opts, signal: ctl.signal });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+/* TronGrid free tier is rate-limited: queue requests, retry on 429 */
+let tronChain = Promise.resolve();
+function tronFetch(url, opts) {
+  const p = tronChain.then(async () => {
+    for (let i = 0; i < 4; i++) {
+      try { return await fetchJSON(url, opts); }
+      catch (e) {
+        if (String(e.message).includes('429') && i < 3) { await sleep(1500 * (i + 1)); continue; }
+        throw e;
+      }
+    }
+  });
+  tronChain = p.catch(() => {}).then(() => sleep(450));
+  return p;
+}
+async function fetchText(url) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), TIMEOUT);
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return await r.text();
+  } finally { clearTimeout(t); }
+}
+async function rpc(method, params) {
+  let lastErr;
+  for (const url of RPCS) {
+    try {
+      const j = await fetchJSON(url, { method:'POST', headers:{'content-type':'application/json'},
+        body: JSON.stringify({ jsonrpc:'2.0', id:1, method, params }) });
+      if (j.error) throw new Error(j.error.message || 'RPC error');
+      return j.result;
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error('RPC 不可用');
+}
+const pad32 = hex => hex.toLowerCase().replace(/^0x/, '').padStart(64, '0');
+const fmtNum = (n, d = 2) => n.toLocaleString('en-US', { maximumFractionDigits: d });
+
+/* base58 + Tron address */
+const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+function b58decode(s) {
+  let n = 0n;
+  for (const c of s) { const i = B58.indexOf(c); if (i < 0) return null; n = n * 58n + BigInt(i); }
+  let hex = n.toString(16); if (hex.length % 2) hex = '0' + hex;
+  const bytes = hex === '00' ? [] : hex.match(/../g).map(h => parseInt(h, 16));
+  for (const c of s) { if (c === '1') bytes.unshift(0); else break; }
+  return Uint8Array.from(bytes);
+}
+async function sha256(u8) { return new Uint8Array(await crypto.subtle.digest('SHA-256', u8)); }
+async function tronToHex20(addr) {           // returns {hex20, checksumOk}
+  const b = b58decode(addr);
+  if (!b || b.length !== 25 || b[0] !== 0x41) return null;
+  let ok = true;
+  if (window.crypto && crypto.subtle) {
+    const h = await sha256(await sha256(b.slice(0, 21)));
+    ok = [0,1,2,3].every(i => h[i] === b[21 + i]);
+  }
+  return { hex20: Array.from(b.slice(1, 21)).map(x => x.toString(16).padStart(2, '0')).join(''), ok };
+}
+
+/* OFAC lists (cached) */
+let ofacPromise = null;
+function loadOFAC() {
+  if (!ofacPromise) {
+    ofacPromise = (async () => {
+      const names = ['ETH', 'USDT', 'USDC', 'TRX'];
+      const out = {};
+      await Promise.all(names.map(async n => {
+        const txt = await fetchText(OFAC_BASE + n + '.txt');
+        out[n] = new Set(txt.split(/\s+/).filter(Boolean).map(a => a.startsWith('0x') ? a.toLowerCase() : a));
+      }));
+      return out;
+    })();
+    ofacPromise.catch(() => { ofacPromise = null; });
+  }
+  return ofacPromise;
+}
+
+/* ---------- check implementations ---------- */
+const R = (name, status, detail, src) => ({ name, status, detail, src });
+
+async function chkOFAC(addr, chain) {
+  const name = 'OFAC 制裁名單比對';
+  try {
+    const L = await loadOFAC();
+    const key = chain === 'EVM' ? addr.toLowerCase() : addr;
+    const hit = chain === 'EVM'
+      ? ['ETH','USDT','USDC'].filter(n => L[n].has(key))
+      : ['TRX','USDT'].filter(n => L[n].has(key));
+    if (hit.length) return R(name, 'fail', '地址在 OFAC SDN 制裁名單中（' + hit.join('/') + '）。不得交易。', 'OFAC（0xB10C 彙整）');
+    return R(name, 'pass', '不在 OFAC 公布的制裁地址中', 'OFAC（0xB10C 彙整）');
+  } catch (e) { return R(name, 'warn', '無法載入名單：' + e.message + '。請手動到 sanctionssearch.ofac.treas.gov 查。', 'OFAC'); }
+}
+
+async function chkEvmBlacklist(addr) {
+  const name = 'Tether USDT 黑名單（ERC20）';
+  try {
+    const r = await rpc('eth_call', [{ to: USDT_ETH, data: '0xe47d6060' + pad32(addr) }, 'latest']);
+    return BigInt(r) === 1n
+      ? R(name, 'fail', '地址已被 Tether 列入黑名單（USDT 被凍結 / 無法轉出）', 'USDT 合約 isBlackListed')
+      : R(name, 'pass', '不在 Tether 黑名單', 'USDT 合約 isBlackListed');
+  } catch (e) { return R(name, 'warn', '查詢失敗：' + e.message, 'USDT 合約'); }
+}
+
+async function chkOracle(addr) {
+  const name = 'Chainalysis 制裁預言機';
+  try {
+    const r = await rpc('eth_call', [{ to: ORACLE, data: '0xdf592f7d' + pad32(addr) }, 'latest']);
+    return BigInt(r) === 1n
+      ? R(name, 'fail', '地址被 Chainalysis 制裁預言機標記為受制裁', 'Chainalysis on-chain oracle')
+      : R(name, 'pass', '未被標記為受制裁', 'Chainalysis on-chain oracle');
+  } catch (e) { return R(name, 'warn', '查詢失敗：' + e.message, 'Chainalysis oracle'); }
+}
+
+async function chkTronBlacklist(tron) {
+  const name = 'Tether USDT 黑名單（TRC20）';
+  try {
+    const j = await tronFetch('https://api.trongrid.io/wallet/triggerconstantcontract', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ owner_address: USDT_TRX, contract_address: USDT_TRX,
+        function_selector: 'isBlackListed(address)', parameter: pad32(tron.hex20), visible: true })
+    });
+    const v = j && j.constant_result && j.constant_result[0];
+    if (v === undefined) throw new Error('回應格式異常');
+    return BigInt('0x' + v) === 1n
+      ? R(name, 'fail', '地址已被 Tether 列入黑名單（USDT 被凍結 / 無法轉出）', 'USDT 合約 isBlackListed')
+      : R(name, 'pass', '不在 Tether 黑名單', 'USDT 合約 isBlackListed');
+  } catch (e) { return R(name, 'warn', '查詢失敗：' + e.message, 'TronGrid'); }
+}
+
+const GOPLUS_LABELS = {
+  cybercrime:'網路犯罪', money_laundering:'洗錢', financial_crime:'金融犯罪', darkweb_transactions:'暗網交易',
+  phishing_activities:'釣魚', fake_kyc:'假 KYC', blacklist_doubt:'黑名單存疑', stealing_attack:'盜竊攻擊',
+  blackmail_activities:'勒索', sanctioned:'制裁', malicious_mining_activities:'惡意挖礦', mixer:'混幣器',
+  honeypot_related_address:'蜜罐相關', number_of_malicious_contracts_created:'創建惡意合約', gas_abuse:'Gas 濫用',
+  fake_token:'假幣', fake_standard_interface:'偽造標準介面', reinit:'重新初始化'
+};
+async function chkGoPlus(addr, chain) {
+  const name = 'GoPlus 地址風險標記';
+  try {
+    const j = await fetchJSON('https://api.gopluslabs.io/api/v1/address_security/' + addr + '?chain_id=' + (chain === 'EVM' ? '1' : 'tron'));
+    if (j.code !== 1 || !j.result) throw new Error(j.message || '回應異常');
+    const flags = Object.entries(j.result).filter(([k, v]) => k in GOPLUS_LABELS && v && v !== '0' && v !== '').map(([k]) => GOPLUS_LABELS[k]);
+    const caveat = chain === 'TRON' ? '（GoPlus 對 TRON 覆蓋有限，僅供參考）' : '';
+    if (flags.length) return R(name, 'fail', '被標記：' + flags.join('、'), 'GoPlus Security');
+    return R(name, 'pass', '沒有風險標記' + caveat, 'GoPlus Security');
+  } catch (e) { return R(name, 'warn', '查詢失敗：' + e.message, 'GoPlus'); }
+}
+
+async function chkEvmProfile(addr) {
+  const out = [];
+  try {
+    const [code, bal, nonce, usdt] = await Promise.all([
+      rpc('eth_getCode', [addr, 'latest']),
+      rpc('eth_getBalance', [addr, 'latest']),
+      rpc('eth_getTransactionCount', [addr, 'latest']),
+      rpc('eth_call', [{ to: USDT_ETH, data: '0x70a08231' + pad32(addr) }, 'latest'])
+    ]);
+    const is7702 = /^0xef0100/i.test(code || '');       // EIP-7702 delegated EOA, still a normal wallet
+    const isC = code && code !== '0x' && !is7702;
+    if (is7702) out.push(R('地址類型', 'info', '一般錢包（EOA，已啟用 EIP-7702 委託）', '以太坊節點'));
+    else out.push(isC ? R('地址類型', 'warn', '這是智能合約地址，不是一般錢包（確認對方真的用合約收款？）', '以太坊節點')
+                 : R('地址類型', 'info', '一般錢包地址（EOA）', '以太坊節點'));
+    const n = Number(BigInt(nonce));
+    out.push(R('鏈上活動', n === 0 ? 'warn' : 'info',
+      n === 0 ? '此地址從未發出過交易（可能是全新或只收不出的地址）' : '已發出 ' + fmtNum(n, 0) + ' 筆交易', '以太坊節點'));
+    out.push(R('餘額', 'info', 'ETH ' + fmtNum(Number(BigInt(bal)) / 1e18, 4) + '　USDT ' + fmtNum(Number(BigInt(usdt)) / 1e6), '以太坊節點'));
+  } catch (e) { out.push(R('鏈上基本資料', 'warn', '查詢失敗：' + e.message, '以太坊節點')); }
+  return out;
+}
+
+async function chkTronProfile(addr) {
+  const out = [];
+  try {
+    const j = await tronFetch('https://api.trongrid.io/v1/accounts/' + addr);
+    const a = j.data && j.data[0];
+    if (!a) {
+      out.push(R('鏈上活動', 'warn', '地址尚未啟用（鏈上沒有任何紀錄）', 'TronGrid'));
+    } else {
+      const parts = [];
+      if (a.create_time) parts.push('建立：' + new Date(a.create_time).toLocaleDateString());
+      if (a.latest_opration_time) parts.push('最近操作：' + new Date(a.latest_opration_time).toLocaleDateString());
+      if (parts.length) out.push(R('建立 / 最近操作', 'info', parts.join('　'), 'TronGrid'));
+      let usdt = 0;
+      (a.trc20 || []).forEach(o => { if (o[USDT_TRX] !== undefined) usdt = Number(o[USDT_TRX]) / 1e6; });
+      out.push(R('餘額', 'info', 'TRX ' + fmtNum((a.balance || 0) / 1e6, 2) + '　USDT ' + fmtNum(usdt), 'TronGrid'));
+    }
+  } catch (e) { out.push(R('鏈上基本資料', 'warn', '查詢失敗：' + e.message, 'TronGrid')); }
+  return out;
+}
+
+/* manual-link list */
+function linksFor(addr, chain) {
+  const ev = chain === 'EVM';
+  return [
+    { t: ev ? 'Etherscan' : 'Tronscan', u: ev ? 'https://etherscan.io/address/' + addr : 'https://tronscan.org/#/address/' + addr },
+    { t: 'OKLink', u: 'https://www.oklink.com/' + (ev ? 'eth' : 'trx') + '/address/' + addr },
+    { t: 'Arkham', u: 'https://intel.arkm.com/explorer/address/' + addr },
+    { t: 'Chainabuse', u: 'https://www.chainabuse.com/address/' + addr },
+    { t: 'MistTrack（複製地址後開啟）', u: 'https://misttrack.io/', copy: true },
+    { t: 'Scorechain（複製地址後開啟）', u: 'https://www.scorechain.com/', copy: true },
+    { t: 'AMLBot（複製地址後開啟）', u: 'https://amlbot.com/', copy: true },
+    { t: 'Breadcrumbs（複製地址後開啟）', u: 'https://www.breadcrumbs.app/', copy: true },
+    { t: 'OFAC 制裁搜尋', u: 'https://sanctionssearch.ofac.treas.gov/', copy: true },
+  ];
+}
+
+/* ---------- main flow ---------- */
+const STATUS_ICON = { pass:'✅', warn:'⚠️', fail:'🔴', info:'ℹ️' };
+const STATUS_TXT  = { pass:'通過', warn:'注意', fail:'風險', info:'資訊' };
+
+function verdictOf(checks) {
+  if (checks.some(c => c.status === 'fail')) return 'fail';
+  if (checks.some(c => c.status === 'warn')) return 'warn';
+  return 'pass';
+}
+const VERDICT_TXT = {
+  fail: '🔴 高風險：不要使用這個地址',
+  warn: '🟡 需人工複核（有項目未通過或無法查詢）',
+  pass: '🟢 免費初篩通過（仍需 Scorechain / MistTrack 複查）'
+};
+const VERDICT_CLS = { fail:'b-fail', warn:'b-warn', pass:'b-pass' };
+
+async function detect(raw) {
+  const a = raw.trim();
+  if (/^0x[0-9a-fA-F]{40}$/.test(a)) return { addr: a, chain: 'EVM', label: 'ERC20（以太坊）' };
+  if (/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(a)) {
+    const t = await tronToHex20(a);
+    if (!t) return { addr: a, error: 'TRON 地址格式錯誤' };
+    if (!t.ok) return { addr: a, error: 'TRON 地址校驗碼錯誤（可能少複製或打錯字元）' };
+    return { addr: a, chain: 'TRON', label: 'TRC20（波場）', tron: t };
+  }
+  return { addr: a, error: '無法辨識的地址格式（ERC20 應為 0x + 40 位十六進位；TRC20 應為 T 開頭、共 34 字元）' };
+}
+
+async function screen(info) {
+  if (info.error) return { info, checks: [R('地址格式', 'fail', info.error, '')] };
+  const jobs = info.chain === 'EVM'
+    ? [chkEvmBlacklist(info.addr), chkOracle(info.addr), chkOFAC(info.addr, 'EVM'), chkGoPlus(info.addr, 'EVM'), chkEvmProfile(info.addr)]
+    : [chkTronBlacklist(info.tron), chkOFAC(info.addr, 'TRON'), chkGoPlus(info.addr, 'TRON'), chkTronProfile(info.addr)];
+  const res = (await Promise.all(jobs)).flat();
+  return { info, checks: res };
+}
+
+function renderResult(idx, r) {
+  const v = verdictOf(r.checks);
+  const rows = r.checks.map(c => `<tr>
+      <td>${STATUS_ICON[c.status]} <span class="badge b-${c.status}">${STATUS_TXT[c.status]}</span></td>
+      <td><strong>${esc(c.name)}</strong></td><td>${esc(c.detail)}</td><td class="small">${esc(c.src || '')}</td></tr>`).join('');
+  const links = r.info.error ? '' : `<div class="small" style="margin-top:14px">需要人工 / 付費工具複查（點擊直接開啟）：</div>
+    <div class="links">${linksFor(r.info.addr, r.info.chain).map(l =>
+      `<a href="${esc(l.u)}" target="_blank" rel="noopener noreferrer" ${l.copy ? 'data-copy="' + esc(r.info.addr) + '"' : ''}>${esc(l.t)}</a>`).join('')}</div>`;
+  return `<details class="res verdict-${v}" open>
+    <summary><span class="badge ${VERDICT_CLS[v]}">${esc(VERDICT_TXT[v])}</span>
+      <span class="small">#${idx + 1}</span> <span class="a" style="font-family:Consolas,monospace;word-break:break-all">${esc(r.info.addr)}</span>
+      <span class="small">${esc(r.info.label || '')}</span></summary>
+    <div class="body"><table><thead><tr><th style="width:110px">狀態</th><th style="width:210px">檢查項目</th><th>結果</th><th style="width:150px">來源</th></tr></thead><tbody>${rows}</tbody></table>${links}</div>
+  </details>`;
+}
+
+let LAST = null;
+async function run() {
+  const lines = [...new Set($('input').value.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean))];
+  if (!lines.length) { $('status').textContent = '請先貼上至少一個地址'; return; }
+  $('go').disabled = true;
+  $('results').innerHTML = '';
+  $('summaryCard').style.display = 'none';
+  const results = [];
+  const tbody = $('summary').querySelector('tbody'); tbody.innerHTML = '';
+  for (let i = 0; i < lines.length; i++) {
+    $('status').textContent = `查詢中 ${i + 1} / ${lines.length} …`;
+    const info = await detect(lines[i]);
+    const r = await screen(info);
+    results.push(r);
+    $('results').insertAdjacentHTML('beforeend', renderResult(i, r));
+    if (i < lines.length - 1) await sleep(400);
+  }
+  const now = new Date();
+  results.forEach((r, i) => {
+    const v = verdictOf(r.checks);
+    tbody.insertAdjacentHTML('beforeend', `<tr><td>${i + 1}</td><td class="addr">${esc(r.info.addr)}</td><td>${esc(r.info.label || '—')}</td><td><span class="badge ${VERDICT_CLS[v]}">${esc(VERDICT_TXT[v])}</span></td></tr>`);
+  });
+  $('ts').textContent = '查詢時間：' + now.toLocaleString();
+  $('summaryCard').style.display = '';
+  LAST = { time: now, results };
+  $('status').textContent = '完成';
+  $('go').disabled = false;
+}
+
+function toText() {
+  if (!LAST) return '';
+  const out = ['錢包地址免費篩查結果', '查詢時間：' + LAST.time.toLocaleString(), ''];
+  LAST.results.forEach((r, i) => {
+    out.push(`#${i + 1} ${r.info.addr}（${r.info.label || '格式錯誤'}）`);
+    out.push('結論：' + VERDICT_TXT[verdictOf(r.checks)]);
+    r.checks.forEach(c => out.push(`  ${STATUS_ICON[c.status]} ${c.name}：${c.detail}`));
+    out.push('');
+  });
+  out.push('※ 僅為免費初篩，不等於資金乾淨；仍需 Scorechain / MistTrack 複查及資金來源文件。');
+  return out.join('\n');
+}
+
+$('go').addEventListener('click', run);
+$('clear').addEventListener('click', () => { $('input').value = ''; $('results').innerHTML = ''; $('summaryCard').style.display = 'none'; $('status').textContent = ''; });
+$('copyAll').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(toText()); $('copied').textContent = '已複製'; }
+  catch { $('copied').textContent = '複製失敗，請手動選取'; }
+  setTimeout(() => $('copied').textContent = '', 2500);
+});
+$('print').addEventListener('click', () => window.print());
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[data-copy]');
+  if (a && navigator.clipboard) navigator.clipboard.writeText(a.dataset.copy).catch(() => {});
+});
+$('input').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) run(); });
+</script>
+</body>
+</html>
